@@ -1,6 +1,7 @@
 """Index the user's sample folders and match reference drum hits against them."""
 from __future__ import annotations
 
+import contextlib
 import logging
 import os
 import re
@@ -57,8 +58,15 @@ class SampleLibrary:
                 path TEXT PRIMARY KEY, mtime REAL, kind TEXT, duration REAL, feat BLOB)""")
             c.execute("CREATE TABLE IF NOT EXISTS roots (path TEXT PRIMARY KEY)")
 
+    @contextlib.contextmanager
     def _conn(self):
-        return sqlite3.connect(self.path, timeout=30)
+        """Commit and *close* each time: an open handle locks the file on Windows."""
+        conn = sqlite3.connect(self.path, timeout=30)
+        try:
+            with conn:
+                yield conn
+        finally:
+            conn.close()
 
     def roots(self) -> list[str]:
         with self._conn() as c:

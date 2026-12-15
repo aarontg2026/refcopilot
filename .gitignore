@@ -5,3 +5,4 @@ build/
 *.egg-info/
 .pytest_cache/
 engine/tests/_out/
+dist/

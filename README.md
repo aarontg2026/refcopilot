@@ -49,6 +49,18 @@ ableton/   RefCoPilot Remote Script for Live 11/12
 
 ## Setup
 
+### Windows: the easy way
+
+Every push to `main` builds the plugin on GitHub (`.github/workflows/windows.yml`):
+
+1. On GitHub, open **Actions → Windows build → the latest run** and download **RefCoPilot-Windows**.
+2. Unzip it and double-click **Install RefCoPilot.bat**. Python 3.12 from python.org is needed
+   first, with "Add python.exe to PATH" ticked.
+3. Double-click **Start RefCoPilot Engine.bat**, then follow the "Every session" steps in the
+   zip's `README.txt`.
+
+The manual steps below are for building it yourself.
+
 ### 1. Engine (Python 3.10+)
 
 ```bash

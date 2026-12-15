@@ -1,0 +1,40 @@
+name: Windows build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  engine-tests:
+    name: Engine tests (Windows)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install engine
+        run: pip install -e "engine[dev]"
+      - name: Run tests
+        working-directory: engine
+        run: python -m pytest -q tests
+
+  plugin:
+    name: VST3 plugin (Windows x64)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure
+        run: cmake -S plugin -B plugin/build -A x64
+      - name: Build
+        run: cmake --build plugin/build --config Release --target RefCoPilot_VST3 RefCoPilot_Standalone --parallel
+      - name: Package
+        shell: pwsh
+        run: ./packaging/windows/package.ps1
+      - name: Upload
+        uses: actions/upload-artifact@v4
+        with:
+          name: RefCoPilot-Windows
+          path: dist/RefCoPilot-Windows
