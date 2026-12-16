@@ -81,8 +81,10 @@ New-Item -ItemType Directory -Force -Path $engineHome | Out-Null
 if (Test-Path "$engineHome\engine") { Remove-Item "$engineHome\engine" -Recurse -Force }
 Copy-Item "$here\engine" $engineHome -Recurse
 if (-not (Test-Path "$engineHome\venv")) { & $python[0] $python[1] -m venv "$engineHome\venv" }
+Write-Host "Downloading the engine's libraries (about 300 MB). This can take 5-10 minutes;"
+Write-Host "the progress bars below show it's working. Please leave this window open."
 & "$engineHome\venv\Scripts\python.exe" -m pip install --upgrade pip --quiet
-& "$engineHome\venv\Scripts\pip.exe" install -e "$engineHome\engine" --quiet
+& "$engineHome\venv\Scripts\pip.exe" install -e "$engineHome\engine" --progress-bar on
 if ($LASTEXITCODE -ne 0) { Write-Warning "Engine install failed (see messages above)."; exit 1 }
 Write-Host "Engine installed to $engineHome"
 
