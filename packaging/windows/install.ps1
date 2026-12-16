@@ -4,6 +4,12 @@ $ErrorActionPreference = "Stop"
 $here = $PSScriptRoot
 function Step($msg) { Write-Host "`n== $msg" -ForegroundColor Cyan }
 
+# Windows locks a plugin while Live has it loaded, so it can't be replaced then.
+while (Get-Process -Name "Ableton Live*" -ErrorAction SilentlyContinue) {
+    Write-Host "Ableton Live is open. Please close it (save your Set first), then press Enter to continue." -ForegroundColor Yellow
+    [void](Read-Host)
+}
+
 # 1. VST3 plugin -> system VST3 folder (needs admin)
 Step "Installing the VST3 plugin"
 $vst3Dir = Join-Path $env:CommonProgramFiles "VST3"
@@ -102,7 +108,7 @@ New-Item -ItemType Directory -Force -Path $engineHome | Out-Null
 if (Test-Path "$engineHome\engine") { Remove-Item "$engineHome\engine" -Recurse -Force }
 Copy-Item "$here\engine" $engineHome -Recurse
 if (-not (Test-Path "$engineHome\venv")) { & $python[0] $python[1] -m venv "$engineHome\venv" }
-Write-Host "Downloading the engine's libraries (about 300 MB). This can take 5-10 minutes;"
+Write-Host "Downloading the engine's libraries (about 400 MB). This can take 5-10 minutes;"
 Write-Host "the progress bars below show it's working. Please leave this window open."
 & "$engineHome\venv\Scripts\python.exe" -m pip install --upgrade pip --quiet
 & "$engineHome\venv\Scripts\pip.exe" install -e "$engineHome\engine" --progress-bar on

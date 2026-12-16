@@ -101,7 +101,7 @@ RefCoPilotEditor::RefCoPilotEditor (RefCoPilotProcessor& p) : AudioProcessorEdit
     dropZone.onFile = [this] (const juce::File& f) { analyse (f.getFullPathName()); };
     addAndMakeVisible (dropZone);
 
-    urlBox.setTextToShowWhenEmpty ("Paste a direct link to an audio file (.wav/.mp3/.flac)...", textDim);
+    urlBox.setTextToShowWhenEmpty ("Paste a YouTube, SoundCloud or Bandcamp link (or a direct audio file link)...", textDim);
     urlBox.onReturnKey = [this] { analyseUrlButton.triggerClick(); };
     addAndMakeVisible (urlBox);
 
@@ -111,7 +111,7 @@ RefCoPilotEditor::RefCoPilotEditor (RefCoPilotProcessor& p) : AudioProcessorEdit
         if (url.startsWith ("http://") || url.startsWith ("https://"))
             analyse (url);
         else
-            setStatus ("Paste an http(s) link to an audio file.", true);
+            setStatus ("Paste a link starting with https:// (YouTube, SoundCloud, Bandcamp or an audio file).", true);
     };
     addAndMakeVisible (analyseUrlButton);
 
@@ -150,7 +150,7 @@ RefCoPilotEditor::RefCoPilotEditor (RefCoPilotProcessor& p) : AudioProcessorEdit
     report.setColour (juce::TextEditor::outlineColourId, juce::Colours::transparentBlack);
     report.setText ("1. Start the engine:  refcopilot serve\n"
                     "2. In Live: Settings > Link, Tempo & MIDI > Control Surface > RefCoPilot\n"
-                    "3. Drop a reference track above (or paste a direct link, or use Listen).\n\n"
+                    "3. Drop a reference track above, paste a YouTube/SoundCloud link, or use Listen.\n\n"
                     "RefCoPilot maps the reference's arrangement, tempo, sound design and harmonic style so you can\n"
                     "start your own track with the same vibe. It never exports the reference's stems, progression or melody.");
     addAndMakeVisible (report);
@@ -172,6 +172,7 @@ void RefCoPilotEditor::restoreFromState()
     {
         report.setText (saved);
         jobId = processor.state.getProperty ("jobId").toString();
+        polling = false;  // a restored analysis is finished; never poll it
         auto midi = juce::File (processor.state.getProperty ("midiPath").toString());
         midiTile.setFile (midi);
         for (auto* b : { &applyButton, &clipsButton, &copyButton })
@@ -250,7 +251,7 @@ void RefCoPilotEditor::timerCallback()
         if (processor.getListenSeconds() >= RefCoPilotProcessor::maxListenSeconds)
             toggleListen();
     }
-    if (jobId.isNotEmpty() && progress < 1.0 && progress >= 0.0 && ! status.getText().startsWith ("Restored"))
+    if (polling && ! pollInFlight && jobId.isNotEmpty())
         pollJob();
     if (libraryJobId.isNotEmpty())
         pollLibraryJob();
@@ -289,43 +290,75 @@ void RefCoPilotEditor::analyse (const juce::String& source)
         setStatus ("The engine isn't running. Start it with: refcopilot serve", true);
         return;
     }
+    // Forget the previous job entirely before anything else, so nothing from it can
+    // be shown or saved for this new analysis.
+    const int seq = ++analysisSeq;
+    jobId.clear();
+    polling = false;
     progress = 0.0;
-    setStatus ("Starting analysis...");
     midiTile.setFile ({});
     for (auto* b : { &applyButton, &clipsButton, &copyButton })
         b->setEnabled (false);
+    const bool isLink = source.startsWith ("http://") || source.startsWith ("https://");
+    const auto label = isLink ? source : juce::File (source).getFileName();
+    report.setText ("Analysing " + label + " ...");
+    setStatus ("Starting analysis...");
 
     juce::DynamicObject::Ptr body = new juce::DynamicObject();
     body->setProperty ("source", source);
     juce::Component::SafePointer<RefCoPilotEditor> self (this);
-    engine.post ("/analyze", juce::var (body.get()), [self] (const EngineClient::Response& r)
+    engine.post ("/analyze", juce::var (body.get()), [self, seq] (const EngineClient::Response& r)
     {
-        if (self == nullptr)
-            return;
+        if (self == nullptr || seq != self->analysisSeq)
+            return;  // the user has started another analysis since
         if (! r.ok)
+        {
+            self->progress = -1.0;
             return self->setStatus (r.error, true);
+        }
         self->jobId = r.body.getProperty ("job_id", "").toString();
+        self->polling = self->jobId.isNotEmpty();
     });
 }
 
 void RefCoPilotEditor::pollJob()
 {
     juce::Component::SafePointer<RefCoPilotEditor> self (this);
-    engine.get (jobUrl (jobId), [self] (const EngineClient::Response& r)
+    const auto polledId = jobId;
+    pollInFlight = true;
+    engine.get (jobUrl (polledId), [self, polledId] (const EngineClient::Response& r)
     {
-        if (self == nullptr || ! r.ok)
+        if (self == nullptr)
             return;
+        self->pollInFlight = false;
+        // Ignore anything that isn't about the job we're currently waiting for.
+        if (! self->polling || polledId != self->jobId
+            || (r.ok && r.body.getProperty ("id", "").toString() != polledId))
+            return;
+        if (r.status == 404)
+        {
+            self->polling = false;
+            self->progress = -1.0;
+            return self->setStatus ("The engine restarted during the analysis. Please drop the track again.", true);
+        }
+        if (! r.ok)
+            return;  // engine busy or briefly unreachable: try again on the next tick
         auto st = r.body.getProperty ("status", "").toString();
         if (st == "error")
         {
+            self->polling = false;
             self->progress = -1.0;
+            self->report.setText ("Analysis failed:\n" + r.body.getProperty ("error", "unknown error").toString());
             self->setStatus (r.body.getProperty ("error", "Analysis failed").toString(), true);
             return;
         }
         self->progress = (double) r.body.getProperty ("progress", 0.0);
         self->setStatus (r.body.getProperty ("message", "").toString());
         if (st == "done")
+        {
+            self->polling = false;
             self->onAnalysisDone (r.body);
+        }
     });
 }
 
@@ -343,9 +376,10 @@ void RefCoPilotEditor::onAnalysisDone (const juce::var& job)
     setStatus ("Analysis done: " + bpm + " BPM. Set tempo + locators in Live, or drag the MIDI guide.");
 
     juce::Component::SafePointer<RefCoPilotEditor> self (this);
-    engine.post (jobUrl (jobId, "/midi"), juce::var(), [self] (const EngineClient::Response& r)
+    const auto doneId = jobId;
+    engine.post (jobUrl (doneId, "/midi"), juce::var(), [self, doneId] (const EngineClient::Response& r)
     {
-        if (self == nullptr || ! r.ok)
+        if (self == nullptr || ! r.ok || doneId != self->jobId)
             return;
         auto path = r.body.getProperty ("path", "").toString();
         self->midiTile.setFile (juce::File (path));

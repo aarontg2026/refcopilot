@@ -98,11 +98,11 @@ def test_guess_kind():
     assert guess_kind("/x/OH_tight_01.wav", 0.3) == "hat"
 
 
-def test_streaming_links_are_refused():
-    with pytest.raises(SourceError, match="Listen mode"):
-        download_url("https://www.youtube.com/watch?v=abc")
-    with pytest.raises(SourceError, match="Listen mode"):
-        download_url("https://open.spotify.com/track/abc")
+def test_drm_links_are_refused():
+    for url in ("https://open.spotify.com/track/abc", "https://music.apple.com/gb/album/x/1?i=2",
+                "https://tidal.com/browse/track/1"):
+        with pytest.raises(SourceError, match="DRM"):
+            download_url(url)
 
 
 class FakeLive(threading.Thread):

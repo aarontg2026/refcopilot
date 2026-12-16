@@ -74,7 +74,12 @@ private:
     juce::ProgressBar progressBar { progress };
     juce::TextEditor report;
 
+    // Analysis job tracking. Only the job we started last is ever polled or displayed:
+    // responses for any other job (an earlier one, or a restored one) are ignored.
     juce::String jobId, libraryJobId;
+    bool polling = false;        // jobId is running in the engine and should be polled
+    bool pollInFlight = false;   // don't stack requests if the engine is slow to answer
+    int analysisSeq = 0;         // bumps on every new analysis; stale /analyze replies are dropped
     bool engineUp = false;
     int healthCountdown = 0;
     std::unique_ptr<juce::FileChooser> libraryChooser;

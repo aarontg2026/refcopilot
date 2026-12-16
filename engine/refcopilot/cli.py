@@ -49,7 +49,7 @@ def main(argv=None):
     from .library.index import SampleLibrary
 
     try:
-        audio, tmp = load_source(args.source)
+        audio, cleanup = load_source(args.source, lambda pr, m: print(f"[{int(pr * 100):3d}%] {m}", file=sys.stderr))
     except SourceError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
@@ -57,8 +57,7 @@ def main(argv=None):
         result = analyse(audio, lambda pr, m: print(f"[{int(pr * 100):3d}%] {m}", file=sys.stderr),
                          use_stems=not args.no_stems, bpm_hint=args.bpm)
     finally:
-        if tmp:
-            os.remove(tmp)
+        cleanup()
     lib = SampleLibrary()
     if result.get("_drum_hits") and lib.stats()["total"]:
         result["samples"] = lib.match(result["_drum_hits"])

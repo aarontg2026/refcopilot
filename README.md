@@ -20,7 +20,7 @@ It is deliberately **not** a track-cloning tool:
 | Stems | Used inside the analysis only. Never written to disk or exported. |
 | Chord progression | Described as style (key, harmonic rhythm, chord functions). Suggestions are checked so none is the reference's loop, a rotation of it, or within one chord of it. |
 | Melody | Reduced to statistics. Sketches are generated over *your* chord ideas and rejected if they share a 5-note shape or rhythm bars with the reference. |
-| Links | Direct audio-file links only. Streaming pages (YouTube, Spotify, SoundCloud…) are refused; use **Listen** mode instead. |
+| Links | YouTube, SoundCloud and Bandcamp links (via yt-dlp) and direct audio-file links. The audio is downloaded to a temporary folder, analysed and deleted. DRM services (Spotify, Apple Music, Tidal, Deezer, Beatport) can't be downloaded; use **Listen** mode for those. |
 
 ## How it fits together
 
@@ -118,7 +118,8 @@ AU on macOS. Rescan plugins in Live.
 1. Put RefCoPilot on any audio track.
 2. Give it a reference:
    - **Drop** a file on it (or click to browse), or
-   - **Paste a direct link** to an audio file and press *Analyze link*, or
+   - **Paste a link** (YouTube, SoundCloud, Bandcamp, or a direct audio-file link) and press
+     *Analyze link*, or
    - **Listen**: route the reference into this track (e.g. play it in another app and set the
      track's input to that source), press *Listen*, play the track from the start, press *Stop*.
 3. Read the report. Then:
@@ -140,6 +141,14 @@ Everything also works from the command line:
 ```bash
 .venv/bin/refcopilot analyze "track.wav" --midi --apply
 ```
+
+## About links
+
+Downloading from YouTube or SoundCloud goes against those sites' terms of service. RefCoPilot only
+keeps the audio for as long as the analysis takes, and it's built for personal use; if you ever
+distribute or sell it, revisit this feature. YouTube changes often, so the engine launcher updates
+yt-dlp each time it starts. If a YouTube link stops working, restarting the engine usually fixes it.
+SoundCloud Go+ tracks only give a 30-second preview, which RefCoPilot detects and reports.
 
 ## Accuracy notes
 

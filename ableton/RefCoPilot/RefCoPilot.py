@@ -128,25 +128,35 @@ class RefCoPilot(ControlSurface):
         return {"tempo": self._song.tempo}
 
     def cmd_set_locators(self, locators):
-        """Replace RefCoPilot's locators; never touch the user's own."""
+        """Replace RefCoPilot's locators; never touch the user's own.
+
+        Live only creates a locator at the playhead, and refuses to move the playhead past
+        the end of the Set ("Cannot set the Songtime behind the Songlength"). A new or short
+        Set is usually shorter than the reference, so the Set is lengthened temporarily first.
+        """
         song = self._song
         saved_pos = song.current_song_time
+        wanted = sorted(((max(0.0, float(l["beat"])), PREFIX + str(l["name"])[:60]) for l in locators),
+                        key=lambda x: x[0])
         self._undo_step(True)
         removed = created = skipped = 0
+        failed = []
+        undo_extend = None
         try:
-            for cue in list(song.cue_points):
-                if cue.name.startswith(PREFIX):
-                    song.current_song_time = cue.time
+            ours = [c.time for c in song.cue_points if c.name.startswith(PREFIX)]
+            furthest = max([b for b, _ in wanted] + ours + [0.0])
+            undo_extend = self._make_room(furthest)  # old locators past the end need room to be removed too
+            for cue_time in ours:
+                if self._move_playhead(cue_time):
                     song.set_or_delete_cue()
                     removed += 1
-            for loc in locators:
-                beat = max(0.0, float(loc["beat"]))
-                name = PREFIX + str(loc["name"])[:60]
-                existing = [c for c in song.cue_points if abs(c.time - beat) < 1e-3]
-                if existing:
+            for beat, name in wanted:
+                if any(abs(c.time - beat) < 1e-3 for c in song.cue_points):
                     skipped += 1  # the user already has a locator here; leave it alone
                     continue
-                song.current_song_time = beat
+                if not self._move_playhead(beat):
+                    failed.append(beat)
+                    continue
                 song.set_or_delete_cue()
                 for c in song.cue_points:
                     if abs(c.time - beat) < 1e-3:
@@ -154,9 +164,77 @@ class RefCoPilot(ControlSurface):
                         created += 1
                         break
         finally:
-            song.current_song_time = saved_pos
+            if undo_extend:
+                try:
+                    undo_extend()
+                except Exception as exc:
+                    self.log_message("RefCoPilot: couldn't undo temporary Set extension: %s" % exc)
+            self._move_playhead(min(saved_pos, song.song_length))
             self._undo_step(False)
-        return {"removed": removed, "created": created, "skipped_user_locators": skipped}
+        result = {"removed": removed, "created": created, "skipped_user_locators": skipped}
+        if failed:
+            result["failed_beats"] = failed
+            if not created:
+                raise RuntimeError(
+                    "Live wouldn't let RefCoPilot place locators past the end of this Set. Drag the reference "
+                    "track into the Arrangement (so the Set is as long as the track) and try again.")
+        return result
+
+    def _move_playhead(self, beat):
+        try:
+            self._song.current_song_time = float(beat)
+            return True
+        except Exception as exc:
+            self.log_message("RefCoPilot: can't move playhead to %s: %s" % (beat, exc))
+            return False
+
+    def _make_room(self, last_beat):
+        """Make the Set long enough to put the playhead on `last_beat`. Returns a function that
+        removes whatever was added (or None if nothing was needed)."""
+        song = self._song
+        need = float(last_beat) + 4.0
+        if song.song_length > need:
+            return None
+
+        # 1) Moving the loop brace out lengthens the Set without adding anything to it.
+        try:
+            old_start, old_len = song.loop_start, song.loop_length
+            song.loop_start = 0.0
+            song.loop_length = need + 4.0
+
+            def restore_loop():
+                song.loop_start = old_start
+                song.loop_length = old_len
+
+            if song.song_length > need:
+                return restore_loop
+            restore_loop()
+        except Exception as exc:
+            self.log_message("RefCoPilot: loop extension failed: %s" % exc)
+
+        # 2) A short placeholder clip at the end, on a temporary track that's deleted afterwards.
+        song.create_midi_track(-1)
+        temp = song.tracks[-1]
+        temp.name = "RefCoPilot (temporary)"
+
+        def delete_temp():
+            tracks = list(song.tracks)
+            if temp in tracks:
+                song.delete_track(tracks.index(temp))
+
+        try:
+            if hasattr(temp, "create_midi_clip"):  # Live 12.1+
+                temp.create_midi_clip(need, 4.0)
+            elif hasattr(temp, "duplicate_clip_to_arrangement"):  # Live 11+
+                slot = temp.clip_slots[0]
+                slot.create_clip(4.0)
+                temp.duplicate_clip_to_arrangement(slot.clip, need)
+        except Exception as exc:
+            self.log_message("RefCoPilot: placeholder clip failed: %s" % exc)
+        if song.song_length > need:
+            return delete_temp
+        delete_temp()
+        return None
 
     def cmd_create_guide_clips(self, clips):
         song = self._song

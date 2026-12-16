@@ -12,6 +12,10 @@ dependencies = [
   "fastapi>=0.110",
   "uvicorn>=0.29",
   "requests>=2.31",
+  # YouTube / SoundCloud / Bandcamp links. Deno is the JavaScript runtime YouTube now requires.
+  "yt-dlp[default,deno]>=2026.12.12",
+  # A bundled ffmpeg: converts downloaded audio and decodes M4A/AAC files.
+  "imageio-ffmpeg>=0.5",
 ]
 
 [project.optional-dependencies]
