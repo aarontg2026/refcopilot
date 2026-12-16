@@ -2,9 +2,8 @@ RefCoPilot for Windows
 ======================
 
 Install
-  1. Install Python 3.12 from python.org if you don't have it (tick "Add python.exe to PATH").
-  2. Double-click "Install RefCoPilot.bat". Allow the administrator prompt (it copies the plugin
-     to C:\Program Files\Common Files\VST3).
+  1. Double-click "Install RefCoPilot.bat". It installs Python 3.12 for you if it's missing.
+     Allow the administrator prompt (it copies the plugin to C:\Program Files\Common Files\VST3).
 
 Every session
   1. Double-click "Start RefCoPilot Engine.bat" and leave the window open.

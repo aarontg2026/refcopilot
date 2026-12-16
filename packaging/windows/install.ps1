@@ -34,16 +34,53 @@ Write-Host "Remote Script installed to $scripts\RefCoPilot"
 
 # 3. Engine -> %LOCALAPPDATA%\RefCoPilot with its own Python environment
 Step "Installing the analysis engine"
-$py = Get-Command py -ErrorAction SilentlyContinue
-if (-not $py) {
-    Write-Warning "Python isn't installed. Install Python 3.12 from python.org (tick 'Add python.exe to PATH'), then run this installer again."
-    exit 1
+function Find-Python312 {
+    # The "py" launcher comes with every python.org / winget install of Python.
+    # Windows PowerShell 5.1 turns a native program's error output into a terminating error
+    # when ErrorActionPreference is Stop, so relax it while probing.
+    $saved = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    try {
+        $launcher = Get-Command py -ErrorAction SilentlyContinue
+        if ($launcher) {
+            & $launcher.Source -3.12 -c "import sys" 2>$null | Out-Null
+            if ($LASTEXITCODE -eq 0) { return @($launcher.Source, "-3.12") }
+        }
+        return $null
+    } finally {
+        $ErrorActionPreference = $saved
+    }
 }
+function Update-PathFromRegistry {
+    $machine = [Environment]::GetEnvironmentVariable("Path", "Machine")
+    $user = [Environment]::GetEnvironmentVariable("Path", "User")
+    $env:Path = "$machine;$user"
+}
+
+$python = Find-Python312
+if (-not $python) {
+    $winget = Get-Command winget -ErrorAction SilentlyContinue
+    if (-not $winget) {
+        Write-Warning "Couldn't install Python automatically (winget isn't available). Install Python 3.12 from https://www.python.org/downloads/windows/ and run this installer again."
+        exit 1
+    }
+    Write-Host "Python 3.12 isn't installed yet. Installing it with winget (this can take a few minutes)..."
+    $ErrorActionPreference = "Continue"
+    & winget install --id Python.Python.3.12 --exact --silent --accept-package-agreements --accept-source-agreements
+    $ErrorActionPreference = "Stop"
+    Update-PathFromRegistry
+    $python = Find-Python312
+    if (-not $python) {
+        Write-Warning "Python was installed, but this window can't see it yet. Close this window and double-click 'Install RefCoPilot.bat' again."
+        exit 1
+    }
+}
+Write-Host "Using Python 3.12"
 $engineHome = Join-Path $env:LOCALAPPDATA "RefCoPilot"
 New-Item -ItemType Directory -Force -Path $engineHome | Out-Null
 if (Test-Path "$engineHome\engine") { Remove-Item "$engineHome\engine" -Recurse -Force }
 Copy-Item "$here\engine" $engineHome -Recurse
-if (-not (Test-Path "$engineHome\venv")) { & py -3 -m venv "$engineHome\venv" }
+if (-not (Test-Path "$engineHome\venv")) { & $python[0] $python[1] -m venv "$engineHome\venv" }
 & "$engineHome\venv\Scripts\python.exe" -m pip install --upgrade pip --quiet
 & "$engineHome\venv\Scripts\pip.exe" install -e "$engineHome\engine" --quiet
 if ($LASTEXITCODE -ne 0) { Write-Warning "Engine install failed (see messages above)."; exit 1 }
