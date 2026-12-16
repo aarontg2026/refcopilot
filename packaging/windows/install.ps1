@@ -23,14 +23,35 @@ if (-not $isAdmin) {
 if (Test-Path "$vst3Dir\RefCoPilot.vst3") { Write-Host "Plugin installed to $vst3Dir" }
 else { Write-Warning "Plugin wasn't copied. Copy RefCoPilot.vst3 to $vst3Dir yourself." }
 
-# 2. Ableton Remote Script -> User Library (Documents may be redirected to OneDrive; ask Windows)
+# 2. Ableton Remote Script -> every User Library Live might be using.
+# Live keeps its User Library location in %APPDATA%\Ableton\Live <version>\Preferences\Library.cfg,
+# and it often differs from Windows' Documents folder (OneDrive, a moved library...).
 Step "Installing the Ableton Remote Script"
-$docs = [Environment]::GetFolderPath("MyDocuments")
-$scripts = Join-Path $docs "Ableton\User Library\Remote Scripts"
-New-Item -ItemType Directory -Force -Path $scripts | Out-Null
-if (Test-Path "$scripts\RefCoPilot") { Remove-Item "$scripts\RefCoPilot" -Recurse -Force }
-Copy-Item "$here\RemoteScript\RefCoPilot" $scripts -Recurse
-Write-Host "Remote Script installed to $scripts\RefCoPilot"
+$libraries = New-Object System.Collections.Generic.List[string]
+$cfgs = Get-ChildItem (Join-Path $env:APPDATA "Ableton") -Filter "Library.cfg" -Recurse -ErrorAction SilentlyContinue |
+        Sort-Object LastWriteTime -Descending
+foreach ($cfg in $cfgs) {
+    $text = Get-Content $cfg.FullName -Raw -ErrorAction SilentlyContinue
+    if (-not $text) { continue }
+    $block = [regex]::Match($text, "(?s)<UserLibrary>.*?</UserLibrary>").Value
+    $path = [regex]::Match($block, '<ProjectPath Value="([^"]+)"').Groups[1].Value
+    $name = [regex]::Match($block, '<ProjectName Value="([^"]+)"').Groups[1].Value
+    if ($path -and $name) {
+        $lib = Join-Path $path $name
+        if ((Test-Path $lib) -and -not $libraries.Contains($lib)) { $libraries.Add($lib) }
+    }
+}
+$defaultLib = Join-Path ([Environment]::GetFolderPath("MyDocuments")) "Ableton\User Library"
+if (-not $libraries.Contains($defaultLib)) { $libraries.Add($defaultLib) }
+foreach ($lib in $libraries) {
+    $scripts = Join-Path $lib "Remote Scripts"
+    New-Item -ItemType Directory -Force -Path $scripts | Out-Null
+    if (Test-Path "$scripts\RefCoPilot") { Remove-Item "$scripts\RefCoPilot" -Recurse -Force }
+    Copy-Item "$here\RemoteScript\RefCoPilot" $scripts -Recurse
+    Write-Host "Remote Script installed to $scripts\RefCoPilot"
+}
+Write-Host "If RefCoPilot isn't listed in Live, check Settings > Library > Location of User Library and"
+Write-Host "copy the RefCoPilot folder into that location's 'Remote Scripts' folder."
 
 # 3. Engine -> %LOCALAPPDATA%\RefCoPilot with its own Python environment
 Step "Installing the analysis engine"
